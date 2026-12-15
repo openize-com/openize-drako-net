@@ -89,7 +89,13 @@ namespace Openize.Drako.Decoder
         }
         private string DecodeName(DecoderBuffer buffer)
         {
-            uint nameLen = buffer.DecodeVarintU32();
+            if (buffer.RemainingSize < 1)
+                return null;
+            byte nameLen = buffer.DecodeU8();
+            if (nameLen == 0)
+                return string.Empty;
+            if (nameLen > buffer.RemainingSize)
+                return null;
             var bytes = new byte[nameLen];
             if (!buffer.Decode(bytes, bytes.Length))
                 return null;
