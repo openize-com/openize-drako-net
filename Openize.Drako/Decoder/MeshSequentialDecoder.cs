@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -106,28 +107,41 @@ namespace Openize.Drako.Decoder
         /// </summary>
         void DecodeAndDecompressIndices(int numFaces)
         {
+            if (numFaces < 0 || numFaces > int.MaxValue / 3)
+                throw DracoUtils.Failed();
+            if (numFaces == 0)
+                return;
 
             // Get decoded indices differences that were encoded with an entropy code.
-            Span<int> indicesBuffer = stackalloc int[numFaces * 3];
-            Decoding.DecodeSymbols(numFaces * 3, 1, Buffer, indicesBuffer);
-            // Reconstruct the indices from the differences.
-            // See MeshSequentialEncoder::CompressAndEncodeIndices() for more details.
-            int lastIndexValue = 0;
-            int vertexIndex = 0;
-            int[] face = new int[3];
-            for (int i = 0; i < numFaces; ++i)
+            int numIndices = numFaces * 3;
+            int[] rented = ArrayPool<int>.Shared.Rent(numIndices);
+            try
             {
-                for (int j = 0; j < 3; ++j)
+                Span<int> indicesBuffer = rented.AsSpan(0, numIndices);
+                Decoding.DecodeSymbols(numIndices, 1, Buffer, indicesBuffer);
+                // Reconstruct the indices from the differences.
+                // See MeshSequentialEncoder::CompressAndEncodeIndices() for more details.
+                int lastIndexValue = 0;
+                int vertexIndex = 0;
+                int[] face = new int[3];
+                for (int i = 0; i < numFaces; ++i)
                 {
-                    int encodedVal = indicesBuffer[vertexIndex++];
-                    int indexDiff = (encodedVal >> 1);
-                    if ((encodedVal & 1) != 0)
-                        indexDiff = -indexDiff;
-                    int indexValue = indexDiff + lastIndexValue;
-                    face[j] = indexValue;
-                    lastIndexValue = indexValue;
+                    for (int j = 0; j < 3; ++j)
+                    {
+                        int encodedVal = indicesBuffer[vertexIndex++];
+                        int indexDiff = (encodedVal >> 1);
+                        if ((encodedVal & 1) != 0)
+                            indexDiff = -indexDiff;
+                        int indexValue = indexDiff + lastIndexValue;
+                        face[j] = indexValue;
+                        lastIndexValue = indexValue;
+                    }
+                    Mesh.AddFace(face);
                 }
-                Mesh.AddFace(face);
+            }
+            finally
+            {
+                ArrayPool<int>.Shared.Return(rented);
             }
         }
 
